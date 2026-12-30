@@ -48,3 +48,31 @@ jobs:
           & "$d\harness.exe" --mapped $d "$d\game\title.exe"; if ($LASTEXITCODE) { exit 1 }
           # the title as the process's own executable
           & "$d\harness.exe" --own $d; if ($LASTEXITCODE) { exit 1 }
+      - name: Cached Native layout (strict package path)
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          $d = "$PWD\build\Release"
+          $root = "$d\native-cache-test"
+          $game = "$root\game"
+          $mods = "$game\vodka-cont\mods"
+          $bin = "$game\vodka-cont\cache\native\000000000000000018f5e06b2fa41b98"
+          New-Item -ItemType Directory -Force -Path "$mods\rpf", "$bin", "$game\pack", "$root\other" | Out-Null
+          Copy-Item "$d\vicerpf_mods.dll" "$mods\vicerpf_mods.dll"
+          Copy-Item "$d\own-exe-test.exe" "$bin\larp.exe"
+          Copy-Item "$d\fakevodka.dll" "$bin\fakevodka.dll"
+          [IO.File]::WriteAllText("$mods\rpf\common.rpf", 'MOD')
+          [IO.File]::WriteAllText("$game\common.rpf", 'ORIG')
+          [IO.File]::WriteAllText("$game\appdata0.rpf", 'APP')
+          [IO.File]::WriteAllText("$root\other\common.rpf", 'OTHER')
+          $env:HARNESS_VODKA_GAME = "$root\nonexistent"
+          $env:HARNESS_VODKA_SPLIT = $null
+          $got = & "$bin\larp.exe" "$mods\vicerpf_mods.dll" '-' "t$game\common.rpf" "w$game\common.rpf" "t$root\other\common.rpf" "w$root\other\common.rpf" "e$game\common.rpf"
+          if ($LASTEXITCODE -or ($got -join '|') -ne 'MOD|MOD|OTHER|OTHER|ORIG') { throw "Unexpected reads: $got" }
+          if (!(Select-String -Path "$mods\vicerpf_mods.log" -SimpleMatch 'validated cached Native package folder:')) { throw 'No validated game folder' }
+          if ([IO.File]::ReadAllText("$game\common.rpf") -ne 'ORIG') { throw 'Original altered' }
+      - name: Archive verified Windows DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: vicerpf-mods-native-fix
+          path: build/Release/vicerpf_mods.dll

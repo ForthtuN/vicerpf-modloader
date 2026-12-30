@@ -2116,6 +2116,25 @@ VOID CALLBACK onDll(ULONG reason, const NotifyData* d, PVOID) {
 
 }  // namespace
 
+// A cached Native executable is not the directory holding its package. Recognize only the
+// launcher-owned cache layout and validate the package anchors before selecting its parent.
+static std::wstring cachedNativeGameFolder(const std::wstring& exe, const std::wstring& mods) {
+    auto parent = [](const std::wstring& p) { const auto n = p.find_last_of(L"/\\"); return n == std::wstring::npos ? std::wstring{} : p.substr(0, n); };
+    auto leaf = [](const std::wstring& p) { const auto n = p.find_last_of(L"/\\"); return p.substr(n == std::wstring::npos ? 0 : n + 1); };
+    if (_wcsicmp(leaf(exe).c_str(), L"larp.exe") != 0) return {};
+    const auto hashDir = parent(exe), nativeDir = parent(hashDir), cacheDir = parent(nativeDir), launcher = parent(cacheDir), root = parent(launcher);
+    const auto hash = leaf(hashDir);
+    if (hash.size() != 32 || hash.find_first_not_of(L"0123456789abcdefABCDEF") != std::wstring::npos ||
+        _wcsicmp(leaf(nativeDir).c_str(), L"native") != 0 || _wcsicmp(leaf(cacheDir).c_str(), L"cache") != 0 || root.empty() ||
+        _wcsicmp((launcher + L"\\mods").c_str(), mods.c_str()) != 0) return {};
+    for (const wchar_t* file : {L"\\common.rpf", L"\\appdata0.rpf"}) {
+        const DWORD attr = GetFileAttributesW((root + file).c_str());
+        if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) return {};
+    }
+    const DWORD pack = GetFileAttributesW((root + L"\\pack").c_str());
+    return pack != INVALID_FILE_ATTRIBUTES && (pack & FILE_ATTRIBUTE_DIRECTORY) ? root : std::wstring{};
+}
+
 // Who else changes what the game reads, said once at the start: ragetools' or_loader.dll beside this one
 // serves the files of the mods in the game's own mods folder through the game's file functions, so where both
 // change one entry the game reads or_loader's (`vicerpf mod list --game` names those entries); VIctory's
@@ -2174,10 +2193,18 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void*) {
                     std::wstring exeDir = p.substr(0, slash);
                     size_t slash2 = exeDir.find_last_of(L"\x5C");
                     std::wstring exeDirName = exeDir.substr(slash2 + 1);
-                    g_gameDir = (_wcsicmp(exeDirName.c_str(), L"native") == 0)
-                        ? p.substr(0, slash2)
-                        : exeDir;
-                    g_exeFolderOnly = true;
+                    const std::wstring cachedRoot = cachedNativeGameFolder(std::wstring(exePath, n), g_dir);
+                    if (!cachedRoot.empty()) {
+                        g_gameFolder = cachedRoot;
+                        g_gameDir = normParts(cachedRoot.c_str());
+                        g_exeFolderOnly = false;
+                        logf(L"validated cached Native package folder: %s", cachedRoot.c_str());
+                    } else {
+                        g_gameDir = (_wcsicmp(exeDirName.c_str(), L"native") == 0)
+                            ? p.substr(0, slash2)
+                            : exeDir;
+                        g_exeFolderOnly = true;
+                    }
                     logf(L"game folder key (PC build): %s", g_gameDir.c_str());
                 }
             }

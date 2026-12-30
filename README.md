@@ -554,3 +554,5 @@ cmake --build build --config Release
 build\Release\harness.exe %CD%\build\Release     # PASS: common.rpf read MOD (with a drive MOD), other.rpf read OTHER, the store read STORE, the pack's store of that name read PACKSTORE, a rebuilt file removed after load read GAMEGONE, signature check off
 build\Release\harness.exe %CD%\build\Release larp-image-test.dll %CD%\build\Release\game\title.exe     # ...; by full path: common.rpf read MOD, the store (\\?\) read STORE, the pack's store read PACKSTORE
 ```
+
+FortuN: Validate the package root for cached Native executables without widening archive matching.
